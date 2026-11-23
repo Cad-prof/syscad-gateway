@@ -1,0 +1,6 @@
+* text=auto
+*.conf text eol=lf
+*.inc text eol=lf
+*.map text eol=lf
+*.template text eol=lf
+*.sh text eol=lf

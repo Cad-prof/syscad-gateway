@@ -1,0 +1,23 @@
+# Gateway SysCad : Nginx seul. Les services Spring tournent sur la machine hôte (ports 8080 et 8081).
+services:
+  gateway:
+    image: nginx:1.28-alpine            # à vérifier à la date du développement
+    container_name: syscad-gateway
+    ports:
+      - "${GATEWAY_PORT:-8000}:80"
+    environment:
+      # Lues par l'image officielle pour rendre nginx/templates/*.template (envsubst)
+      TRAITEMENT_UPSTREAM: ${TRAITEMENT_UPSTREAM:-host.docker.internal:8080}
+      DOSSIERS_UPSTREAM: ${DOSSIERS_UPSTREAM:-host.docker.internal:8081}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # nécessaire sous Linux ; inoffensif sous Docker Desktop
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./nginx/gateway:/etc/nginx/gateway:ro
+      - ./nginx/snippets:/etc/nginx/snippets:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/gateway/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5

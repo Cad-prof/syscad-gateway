@@ -1,0 +1,9 @@
+# Jetons de DÉVELOPPEMENT -> "idUtilisateur:ROLE".
+# Copier ce fichier vers identities.map (ignoré par Git) et remplacer les jetons par des valeurs aléatoires
+# dès qu'autre chose que la machine locale est concerné. Format d'une ligne : "Bearer <jeton>" "<id>:<ROLE>";
+"Bearer dev-admin"         "u-admin:ADMIN";
+"Bearer dev-agent"         "u-agent:AGENT_CONTROLE";
+"Bearer dev-autorite"      "u-autorite:AUTORITE_VALIDATION";
+"Bearer dev-gestionnaire"  "u-gestionnaire:GESTIONNAIRE_DOSSIERS";
+"Bearer dev-utilisateur1"  "u-util1:UTILISATEUR_AUTORISE";
+"Bearer dev-utilisateur2"  "u-util2:UTILISATEUR_AUTORISE";

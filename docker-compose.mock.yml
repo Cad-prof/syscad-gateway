@@ -1,0 +1,18 @@
+# Surcharge : remplace les vrais services par de faux services, pour tester la gateway seule.
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d
+services:
+  mock-traitement:
+    image: python:3.12-alpine           # à vérifier à la date du développement
+    environment: { NAME: traitement, PORT: "8080" }
+    volumes: ["./scripts/mock:/mock:ro"]
+    command: ["python", "/mock/mock_service.py"]
+  mock-dossiers:
+    image: python:3.12-alpine
+    environment: { NAME: dossiers, PORT: "8080" }
+    volumes: ["./scripts/mock:/mock:ro"]
+    command: ["python", "/mock/mock_service.py"]
+  gateway:
+    environment:
+      TRAITEMENT_UPSTREAM: mock-traitement:8080
+      DOSSIERS_UPSTREAM: mock-dossiers:8080
+    depends_on: [mock-traitement, mock-dossiers]

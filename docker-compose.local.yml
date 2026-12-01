@@ -1,0 +1,54 @@
+services:
+  syscad-traitement:
+    image: syscad-traitement:local
+    build:
+      context: ../syscad-traitement
+      dockerfile: Dockerfile
+    container_name: syscad-traitement
+    env_file:
+      - ../syscad-traitement/.env
+    environment:
+      SERVER_PORT: "8080"
+      SPRING_PROFILES_ACTIVE: local,demo
+      DB_URL: jdbc:postgresql://host.docker.internal:5432/syscad
+      DB_APP_USER: syscad_app
+      DB_MIGRATION_USER: syscad_owner
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  syscad-dossiers:
+    image: syscad-dossiers:local
+    build:
+      context: ../syscad-dossiers
+      dockerfile: Dockerfile
+    container_name: syscad-dossiers
+    env_file:
+      - ../syscad-dossiers/.env
+    environment:
+      SERVER_PORT: "8081"
+      SPRING_PROFILES_ACTIVE: local,demo
+      DB_URL: jdbc:postgresql://host.docker.internal:5432/syscad_dossiers
+      DB_APP_USER: dossiers_app
+      DB_MIGRATION_USER: dossiers_owner
+      TRAITEMENT_BASE_URL: http://syscad-traitement:8080
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8081:8081"
+    depends_on:
+      syscad-traitement:
+        condition: service_healthy
+    restart: unless-stopped
+
+  gateway:
+    depends_on:
+      syscad-traitement:
+        condition: service_healthy
+      syscad-dossiers:
+        condition: service_healthy
+    environment:
+      TRAITEMENT_UPSTREAM: syscad-traitement:8080
+      DOSSIERS_UPSTREAM: syscad-dossiers:8081

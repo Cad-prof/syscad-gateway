@@ -6,6 +6,7 @@
 set -u
 MODE="${1:-mock}"
 G="${GATEWAY:-http://localhost:8000}"
+QUICK="${SMOKE_QUICK:-0}"
 ADMIN="Authorization: Bearer dev-admin"
 GEST="Authorization: Bearer dev-gestionnaire"
 AGENT="Authorization: Bearer dev-agent"
@@ -47,6 +48,7 @@ if [ "$MODE" = "mock" ]; then
   req GET /api/v1/imports/$ID -H "$ADMIN";                       body "suivi d'import -> traitement" '"service": "traitement"'
   req POST /api/v1/imports/$ID/validation -H "$ADMIN" -H 'Content-Type: application/json' -d '{}'; body "validation -> traitement" '"service": "traitement"'
   req GET /api/v1/couches/parcelles/geojson -H "$ADMIN";         body "couches -> traitement" '"service": "traitement"'
+  req GET /api/v1/couches/parcelles -H "$ADMIN";                 body "descripteur couche -> traitement" '"service": "traitement"'
   req GET "/api/v1/exports/parcelles?zone=A&format=geojson" -H "$ADMIN"; body "exports -> traitement" '"service": "traitement"'
   req GET /api/v1/parcelles/$ID/dossier -H "$GEST";              body "dossier -> dossiers" '"service": "dossiers"'
   req PUT /api/v1/parcelles/$ID/dossier -H "$GEST" -H 'Content-Type: application/json' -d '{}'; body "PUT dossier -> dossiers" '"service": "dossiers"'
@@ -54,6 +56,8 @@ if [ "$MODE" = "mock" ]; then
   req POST /api/v1/parcelles/$ID/dossier/statuts -H "$GEST" -H 'Content-Type: application/json' -d '{}'; body "statuts -> dossiers" '"service": "dossiers"'
   req GET /api/v1/parcelles/$ID/demandes -H "$GEST";             body "liste des demandes -> dossiers" '"service": "dossiers"'
   req POST /api/v1/parcelles/$ID/demandes/extrait-plan -H "$U1" -H 'Content-Type: application/json' -d '{}'; body "extrait de plan -> dossiers" '"service": "dossiers"'
+  req POST /api/v1/parcelles/$ID/demandes/reattribution -H "$GEST" -H 'Content-Type: application/json' -d '{}'; body "réattribution -> dossiers" '"service": "dossiers"'
+  req GET /api/v1/parcelles/$ID/demandes/$ID -H "$GEST";        body "suivi individuel demande -> dossiers" '"service": "dossiers"'
   req POST /api/v1/parcelles/$ID/demandes/$ID/transitions -H "$GEST" -H 'Content-Type: application/json' -d '{}'; body "transitions -> dossiers" '"service": "dossiers"'
   req GET /api/v1/parcelles/$ID/dossier/pieces/$ID -H "$GEST";   body "pièce -> dossiers" '"service": "dossiers"'
   req GET /docs/traitement.json;                                 body "OpenAPI traitement exposé" '"title": "traitement"'
@@ -75,21 +79,25 @@ if [ "$MODE" = "mock" ]; then
   count_hdr "dossier : Cache-Control unique" "Cache-Control" 1
   hdr "dossier : Cache-Control no-store" '^Cache-Control: no-store'
 
-  echo "-- Limites de taille"
-  head -c 2000000 /dev/zero > "$TMP/gros"
-  req POST /api/v1/parcelles/$ID/dossier/statuts -H "$GEST" -H 'Content-Type: application/json' --data-binary @"$TMP/gros"
-  code "corps JSON de 2 Mo : 413" 413
-  body "413 en problem+json" '"code":"CORPS_TROP_VOLUMINEUX"'
-  head -c 7000000 /dev/zero > "$TMP/piece"
-  req POST /api/v1/parcelles/$ID/dossier/pieces -H "$GEST" -F "fichier=@$TMP/piece"
-  code "pièce de 7 Mo : 413" 413
-  head -c 3000000 /dev/zero > "$TMP/piece3"
-  req POST /api/v1/parcelles/$ID/dossier/pieces -H "$GEST" -F "fichier=@$TMP/piece3"
-  code "pièce de 3 Mo acceptée" 200
-  head -c 20000000 /dev/zero > "$TMP/lot"
-  req POST /api/v1/imports -H "$ADMIN" -F "fichier=@$TMP/lot"
-  code "import de 20 Mo accepté" 200
-  body "import : le service a reçu le fichier" '"body_bytes": 20'
+  if [ "$QUICK" != "1" ]; then
+    echo "-- Limites de taille"
+    head -c 2000000 /dev/zero > "$TMP/gros"
+    req POST /api/v1/parcelles/$ID/dossier/statuts -H "$GEST" -H 'Content-Type: application/json' --data-binary @"$TMP/gros"
+    code "corps JSON de 2 Mo : 413" 413
+    body "413 en problem+json" '"code":"CORPS_TROP_VOLUMINEUX"'
+    head -c 7000000 /dev/zero > "$TMP/piece"
+    req POST /api/v1/parcelles/$ID/dossier/pieces -H "$GEST" -F "fichier=@$TMP/piece"
+    code "pièce de 7 Mo : 413" 413
+    head -c 3000000 /dev/zero > "$TMP/piece3"
+    req POST /api/v1/parcelles/$ID/dossier/pieces -H "$GEST" -F "fichier=@$TMP/piece3"
+    code "pièce de 3 Mo acceptée" 200
+    head -c 20000000 /dev/zero > "$TMP/lot"
+    req POST /api/v1/imports -H "$ADMIN" -F "fichier=@$TMP/lot"
+    code "import de 20 Mo accepté" 200
+    body "import : le service a reçu le fichier" '"body_bytes": 20'
+  else
+    echo "-- Limites de taille ignorées (SMOKE_QUICK=1)"
+  fi
 
   echo "-- CORS"
   req OPTIONS /api/v1/parcelles -H "Origin: http://localhost:5173" -H "Access-Control-Request-Method: GET"
@@ -99,16 +107,20 @@ if [ "$MODE" = "mock" ]; then
   req OPTIONS /api/v1/parcelles -H "Origin: https://evil.example" -H "Access-Control-Request-Method: GET"
   grep -qi '^Access-Control-Allow-Origin:' "$TMP/h" && ko "origine inconnue refusée" "en-tête présent" || ok "origine inconnue refusée"
 
-  echo "-- Débit (à la fin : la limite par IP est de 20 req/s, rafale 40)"
-  sleep 2
-  n429=0
-  for i in $(seq 1 120); do
-    c=$(curl -s -o /dev/null -w '%{http_code}' -H "$ADMIN" "$G/api/v1/parcelles")
-    [ "$c" = "429" ] && n429=$((n429+1))
-  done
-  [ "$n429" -gt 0 ] && ok "429 renvoyé au-delà de la limite ($n429 sur 120)" || ko "limitation de débit" "aucun 429"
-  sleep 2
-  req GET /api/v1/parcelles -H "$ADMIN"; code "retour à la normale après la pause" 200
+  if [ "$QUICK" != "1" ]; then
+    echo "-- Débit (à la fin : la limite par IP est de 20 req/s, rafale 40)"
+    sleep 2
+    n429=0
+    for i in $(seq 1 120); do
+      c=$(curl -s -o /dev/null -w '%{http_code}' -H "$ADMIN" "$G/api/v1/parcelles")
+      [ "$c" = "429" ] && n429=$((n429+1))
+    done
+    [ "$n429" -gt 0 ] && ok "429 renvoyé au-delà de la limite ($n429 sur 120)" || ko "limitation de débit" "aucun 429"
+    sleep 2
+    req GET /api/v1/parcelles -H "$ADMIN"; code "retour à la normale après la pause" 200
+  else
+    echo "-- Test de débit ignoré (SMOKE_QUICK=1)"
+  fi
 else
   echo "-- Services réels"
   req GET /gateway/health/traitement; code "syscad-traitement joignable (/actuator/health)" 200

@@ -11,16 +11,28 @@ Conception, décisions et parcours d'apprentissage : [`docs/gateway-nginx.md`](d
 cp .env.example .env
 cp nginx/gateway/identities.map.example nginx/gateway/identities.map   # jetons de développement
 docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d  # gateway + faux services
-bash scripts/smoke-test.sh mock                                        # 51 vérifications
+bash scripts/smoke-test.sh mock                                        # routage et garde-fous
 docker compose logs -f gateway                                         # journal d'accès JSON
 ```
 
-Avec les vrais services (lancés sur 8080 et 8081, base de données comprise) :
+Avec les vrais services (lancés sur 8080 et 8081, connectés au PostgreSQL natif sur 5432) :
 
 ```bash
 docker compose up -d
 bash scripts/smoke-test.sh real
 ```
+
+## Pile complète avec les services dans Docker
+
+Pour exécuter aussi `syscad-traitement` et `syscad-dossiers` en conteneurs (tout en gardant PostgreSQL/PostGIS natif), suivre le [guide de démarrage local conteneurisé](docs/demarrage-local-conteneurs.md). Cette configuration utilise `docker-compose.local.yml` en complément du Compose de la gateway.
+
+Les bases `syscad` et `syscad_dossiers` sont initialisées une seule fois depuis PowerShell :
+`.\scripts\bootstrap-local-postgres.ps1`. Le script demande le mot de passe superutilisateur
+PostgreSQL et récupère les mots de passe applicatifs dans les fichiers `.env` des deux services.
+Les conteneurs de base de données ne sont plus démarrés par défaut.
+
+Pour employer exceptionnellement un conteneur de base, activer le profil `container-db` dans le
+dépôt du service et régler son `DB_URL` vers le port exposé (5433 pour Traitement, 5434 pour Dossiers).
 
 ## Appeler l'API par la gateway
 

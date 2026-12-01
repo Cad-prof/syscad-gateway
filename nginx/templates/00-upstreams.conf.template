@@ -1,11 +1,13 @@
 # Rendu par l'image Nginx (envsubst) vers /etc/nginx/conf.d/00-upstreams.conf.
 # Seules les variables d'environnement définies sont remplacées : les $variables Nginx restent intactes.
 upstream syscad_traitement {
-    server ${TRAITEMENT_UPSTREAM};
+    zone syscad_traitement 64k;
+    server ${TRAITEMENT_UPSTREAM} resolve;
     keepalive 16;
 }
 
 upstream syscad_dossiers {
-    server ${DOSSIERS_UPSTREAM};
+    zone syscad_dossiers 64k;
+    server ${DOSSIERS_UPSTREAM} resolve;
     keepalive 16;
 }

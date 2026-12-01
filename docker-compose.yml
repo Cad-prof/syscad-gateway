@@ -1,4 +1,5 @@
-# Gateway SysCad : Nginx seul. Les services Spring tournent sur la machine hôte (ports 8080 et 8081).
+# Mode de base : Nginx seul, avec les services Spring sur l'hôte (ports 8080 et 8081).
+# Ajouter docker-compose.local.yml pour conteneuriser les services Spring.
 services:
   gateway:
     image: nginx:1.28-alpine            # à vérifier à la date du développement

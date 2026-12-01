@@ -156,6 +156,8 @@ Chaque expérience se fait en modifiant un fichier, `docker compose exec gateway
 
 ## 10. État de la validation
 
-Validé dans un environnement de test avec Nginx 1.24 (paquet Ubuntu), des faux services Python et `curl` : syntaxe (`nginx -t`), 51 vérifications de `smoke-test.sh mock` (authentification, 16 routes, anti-usurpation, en-têtes non dupliqués, tailles, CORS, débit), ainsi que, séparément, le 502 (service arrêté), le 504 (service lent) et le passage intact d'une erreur métier d'un service.
+Validation historique dans un environnement de test avec Nginx 1.24 (paquet Ubuntu), des faux services Python et `curl` : syntaxe (`nginx -t`), 51 vérifications de `smoke-test.sh mock` (authentification, 16 routes, anti-usurpation, en-têtes non dupliqués, tailles, CORS, débit), ainsi que, séparément, le 502 (service arrêté), le 504 (service lent) et le passage intact d'une erreur métier d'un service. Depuis, trois vérifications de routage ont été ajoutées et le mode `SMOKE_QUICK=1` évite les grosses charges et la rafale de débit.
 
-**Non validé** : l'exécution dans Docker (compose, image `nginx:1.28-alpine`, rendu des modèles par l'image, `host.docker.internal` sous Windows), le mode `real` contre les vrais services, un import proche de 100 Mo, la charge. Les tags d'images sont à vérifier à la date du développement. Les jetons de développement et la matrice de débit sont des hypothèses de prototype.
+Validation locale le 1 décembre 2026 : fichiers Compose valides, `nginx -t` réussi dans `nginx:1.28-alpine`, smoke mock rapide (46/46) et smoke réel (18/18). La résolution DNS IPv4 des services hôte a aussi été vérifiée sous Docker Desktop.
+
+**Non validé** : import proche de 100 Mo, charge et débit en environnement réel. Le mode rapide ignore les charges importantes et le test de débit. Les tags d'images sont à vérifier à la date du développement. Les jetons de développement et la matrice de débit restent des hypothèses de prototype.

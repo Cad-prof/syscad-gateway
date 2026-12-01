@@ -13,6 +13,8 @@ services:
       DB_URL: jdbc:postgresql://host.docker.internal:5432/syscad
       DB_APP_USER: syscad_app
       DB_MIGRATION_USER: syscad_owner
+      OIDC_ISSUER_URI: http://localhost:8082/realms/syscad
+      OIDC_JWK_SET_URI: http://keycloak:8080/realms/syscad/protocol/openid-connect/certs
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -34,6 +36,11 @@ services:
       DB_APP_USER: dossiers_app
       DB_MIGRATION_USER: dossiers_owner
       TRAITEMENT_BASE_URL: http://syscad-traitement:8080
+      OIDC_ISSUER_URI: http://localhost:8082/realms/syscad
+      OIDC_JWK_SET_URI: http://keycloak:8080/realms/syscad/protocol/openid-connect/certs
+      TRAITEMENT_OAUTH_TOKEN_URI: http://keycloak:8080/realms/syscad/protocol/openid-connect/token
+      TRAITEMENT_OAUTH_CLIENT_ID: syscad-dossiers-service
+      TRAITEMENT_OAUTH_CLIENT_SECRET: ${DOSSIERS_SERVICE_CLIENT_SECRET:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -41,6 +48,8 @@ services:
     depends_on:
       syscad-traitement:
         condition: service_healthy
+      keycloak:
+        condition: service_started
     restart: unless-stopped
 
   gateway:

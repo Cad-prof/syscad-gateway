@@ -7,10 +7,10 @@ set -u
 MODE="${1:-mock}"
 G="${GATEWAY:-http://localhost:8000}"
 QUICK="${SMOKE_QUICK:-0}"
-ADMIN="Authorization: Bearer dev-admin"
-GEST="Authorization: Bearer dev-gestionnaire"
-AGENT="Authorization: Bearer dev-agent"
-U1="Authorization: Bearer dev-utilisateur1"
+ADMIN="Authorization: Bearer ${SYSCAD_TOKEN_ADMIN:-mock-admin}"
+GEST="Authorization: Bearer ${SYSCAD_TOKEN_GESTIONNAIRE:-mock-gestionnaire}"
+AGENT="Authorization: Bearer ${SYSCAD_TOKEN_AGENT:-mock-agent}"
+U1="Authorization: Bearer ${SYSCAD_TOKEN_UTILISATEUR:-mock-utilisateur}"
 ID="3f9a1c52-0000-4000-8000-000000000001"
 PASS=0; FAIL=0
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -26,13 +26,20 @@ hdr()  { grep -qi -- "$2" "$TMP/h" && ok "$1" || ko "$1" "en-tête absent"; }
 count_hdr() { local n; n=$(grep -ci "^$2:" "$TMP/h"); [ "$n" = "$3" ] && ok "$1" || ko "$1" "$n occurrence(s)"; }
 
 echo "== Gateway ($MODE) : $G"
+if [ "$MODE" = "real" ] && { [ -z "${SYSCAD_TOKEN_ADMIN:-}" ] || [ -z "${SYSCAD_TOKEN_AGENT:-}" ] || [ -z "${SYSCAD_TOKEN_UTILISATEUR:-}" ]; }; then
+  echo "Set SYSCAD_TOKEN_ADMIN, SYSCAD_TOKEN_AGENT and SYSCAD_TOKEN_UTILISATEUR to Keycloak access tokens."
+  exit 2
+fi
 echo "-- Technique"
 req GET /gateway/health;                  code "santé de la gateway" 200
-req GET /api/v1/parcelles;                code "sans jeton : 401" 401
-body "401 en problem+json avec code stable" '"code":"AUTHENTIFICATION_REQUISE"'
-hdr  "401 : X-Request-Id présent" '^X-Request-Id:'
-hdr  "401 : WWW-Authenticate présent" '^WWW-Authenticate: Bearer'
-req GET /api/v1/parcelles -H "Authorization: Bearer inconnu"; code "jeton inconnu : 401" 401
+if [ "$MODE" = "real" ]; then
+  req GET /api/v1/parcelles;                code "sans jeton : 401 par le service" 401
+  hdr  "401 : WWW-Authenticate présent" '^WWW-Authenticate: Bearer'
+  req GET /api/v1/parcelles -H "Authorization: Bearer invalid-token"; code "jeton invalide : 401 par le service" 401
+else
+  req GET /api/v1/parcelles;                code "le faux service ne valide pas les jetons" 200
+  body "sans jeton, Authorization absent du service" '"authorization_present": false'
+fi
 req GET /api/v1/foo -H "$ADMIN";          code "route inconnue : 404" 404
 body "404 en problem+json" '"code":"ROUTE_INCONNUE"'
 req DELETE /api/v1/parcelles/$ID -H "$ADMIN"; code "DELETE refusé : 405" 405
@@ -65,9 +72,9 @@ if [ "$MODE" = "mock" ]; then
 
   echo "-- Identité et en-têtes"
   req GET /api/v1/parcelles/$ID/dossier -H "$U1" -H "X-User-Role: ADMIN" -H "X-User-Id: pirate"
-  body "identité forgée par le client ignorée (rôle)" '"x_user_role": "UTILISATEUR_AUTORISE"'
-  body "identité forgée par le client ignorée (id)" '"x_user_id": "u-util1"'
-  body "jeton non transmis au service" '"authorization_present": false'
+  body "ancien en-tête de rôle non transmis" '"x_user_role": null'
+  body "ancien en-tête d'identité non transmis" '"x_user_id": null'
+  body "jeton Bearer transmis pour validation par le service" '"authorization_present": true'
   req GET /api/v1/parcelles -H "$ADMIN" -H "X-Request-Id: client-req-12345"
   body "X-Request-Id valide du client conservé" '"x_request_id": "client-req-12345"'
   req GET /api/v1/parcelles -H "$ADMIN" -H "X-Request-Id: mauvais id !"

@@ -1,6 +1,31 @@
 # Mode de base : Nginx seul, avec les services Spring sur l'hôte (ports 8080 et 8081).
 # Ajouter docker-compose.local.yml pour conteneuriser les services Spring.
 services:
+  keycloak:
+    profiles: ["auth"]
+    image: quay.io/keycloak/keycloak:26.4.2
+    container_name: syscad-keycloak
+    command: ["start-dev", "--import-realm"]
+    ports:
+      - "${KEYCLOAK_PORT:-8082}:8080"
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: host.docker.internal
+      KC_DB_URL_DATABASE: syscad_keycloak
+      KC_DB_USERNAME: keycloak_owner
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8082}
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./keycloak/realm:/opt/keycloak/data/import:ro
+    restart: unless-stopped
+
   gateway:
     image: nginx:1.28-alpine            # à vérifier à la date du développement
     container_name: syscad-gateway

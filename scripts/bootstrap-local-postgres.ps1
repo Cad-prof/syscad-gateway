@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 $workspace = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$gatewayEnv = Join-Path $workspace 'syscad-gateway\.env'
 $treatmentEnv = Join-Path $workspace 'syscad-traitement\.env'
 $dossiersEnv = Join-Path $workspace 'syscad-dossiers\.env'
 $psql = 'C:\Program Files\PostgreSQL\18\bin\psql.exe'
@@ -24,9 +25,11 @@ function Read-EnvFile([string] $path) {
 
 $treatment = Read-EnvFile $treatmentEnv
 $dossiers = Read-EnvFile $dossiersEnv
+$gateway = Read-EnvFile $gatewayEnv
 $required = @(
   @{ Values = $treatment; Keys = @('DB_MIGRATION_PASSWORD', 'DB_APP_PASSWORD') },
-  @{ Values = $dossiers; Keys = @('DB_MIGRATION_PASSWORD', 'DB_APP_PASSWORD') }
+  @{ Values = $dossiers; Keys = @('DB_MIGRATION_PASSWORD', 'DB_APP_PASSWORD') },
+  @{ Values = $gateway; Keys = @('KEYCLOAK_DB_PASSWORD') }
 )
 foreach ($group in $required) {
   foreach ($key in $group.Keys) {
@@ -40,8 +43,22 @@ $env:SYSCAD_OWNER_PASSWORD = $treatment['DB_MIGRATION_PASSWORD']
 $env:SYSCAD_APP_PASSWORD = $treatment['DB_APP_PASSWORD']
 $env:DOSSIERS_OWNER_PASSWORD = $dossiers['DB_MIGRATION_PASSWORD']
 $env:DOSSIERS_APP_PASSWORD = $dossiers['DB_APP_PASSWORD']
+$env:KEYCLOAK_DB_PASSWORD = $gateway['KEYCLOAK_DB_PASSWORD']
 
-$securePassword = Read-Host 'PostgreSQL superuser password (postgres)' -AsSecureString
+$configuredPostgresPasswords =
+  @(
+    @($treatment['POSTGRES_SUPERUSER_PASSWORD'], $dossiers['POSTGRES_SUPERUSER_PASSWORD']) |
+      Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+      Select-Object -Unique
+  )
+if ($configuredPostgresPasswords.Count -gt 1) {
+  throw 'The PostgreSQL superuser passwords in the two service .env files do not match.'
+}
+$securePassword = if ($configuredPostgresPasswords.Count -eq 1) {
+  ConvertTo-SecureString -String $configuredPostgresPasswords[0] -AsPlainText -Force
+} else {
+  Read-Host 'PostgreSQL superuser password (postgres)' -AsSecureString
+}
 $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
 $env:PGPASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
 
@@ -52,6 +69,7 @@ $sql = @'
 \getenv syscad_app_pwd SYSCAD_APP_PASSWORD
 \getenv dossiers_owner_pwd DOSSIERS_OWNER_PASSWORD
 \getenv dossiers_app_pwd DOSSIERS_APP_PASSWORD
+\getenv keycloak_db_pwd KEYCLOAK_DB_PASSWORD
 \o NUL
 
 SELECT format('CREATE ROLE syscad_owner LOGIN PASSWORD %L', :'syscad_owner_pwd')
@@ -66,15 +84,22 @@ SELECT format('ALTER ROLE dossiers_owner LOGIN PASSWORD %L', :'dossiers_owner_pw
 SELECT format('CREATE ROLE dossiers_app LOGIN PASSWORD %L', :'dossiers_app_pwd')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dossiers_app') \gexec
 SELECT format('ALTER ROLE dossiers_app LOGIN PASSWORD %L', :'dossiers_app_pwd') \gexec
+SELECT format('CREATE ROLE keycloak_owner LOGIN PASSWORD %L', :'keycloak_db_pwd')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keycloak_owner') \gexec
+SELECT format('ALTER ROLE keycloak_owner LOGIN PASSWORD %L', :'keycloak_db_pwd') \gexec
 
 SELECT 'CREATE DATABASE syscad OWNER syscad_owner'
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'syscad') \gexec
 SELECT 'CREATE DATABASE syscad_dossiers OWNER dossiers_owner'
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'syscad_dossiers') \gexec
+SELECT 'CREATE DATABASE syscad_keycloak OWNER keycloak_owner'
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'syscad_keycloak') \gexec
 SELECT 'ALTER DATABASE syscad OWNER TO syscad_owner' \gexec
 SELECT 'ALTER DATABASE syscad_dossiers OWNER TO dossiers_owner' \gexec
+SELECT 'ALTER DATABASE syscad_keycloak OWNER TO keycloak_owner' \gexec
 
 \connect syscad
+SET client_min_messages TO warning;
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE SCHEMA IF NOT EXISTS preparation AUTHORIZATION syscad_owner;
@@ -97,6 +122,7 @@ ALTER ROLE syscad_owner SET search_path = preparation, publie, journal, public;
 ALTER ROLE syscad_app SET search_path = preparation, publie, journal, public;
 
 \connect syscad_dossiers
+SET client_min_messages TO warning;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE SCHEMA IF NOT EXISTS dossier AUTHORIZATION dossiers_owner;
 CREATE SCHEMA IF NOT EXISTS journal AUTHORIZATION dossiers_owner;
@@ -124,5 +150,5 @@ try {
 finally {
   [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
   Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-  Remove-Item Env:SYSCAD_OWNER_PASSWORD, Env:SYSCAD_APP_PASSWORD, Env:DOSSIERS_OWNER_PASSWORD, Env:DOSSIERS_APP_PASSWORD -ErrorAction SilentlyContinue
+  Remove-Item Env:SYSCAD_OWNER_PASSWORD, Env:SYSCAD_APP_PASSWORD, Env:DOSSIERS_OWNER_PASSWORD, Env:DOSSIERS_APP_PASSWORD, Env:KEYCLOAK_DB_PASSWORD -ErrorAction SilentlyContinue
 }
